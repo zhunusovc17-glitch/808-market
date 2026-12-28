@@ -3,7 +3,7 @@
 <h2>808 Market: админ</h2><p id="msg" role="alert"></p>
 <div id="login"><input id="phone" type="tel" placeholder="Телефон: 87XXXXXXXXX"><input id="pass" type="password" placeholder="Пароль"><button id="go">Войти</button></div>
 <div id="app" hidden>
-<input type="hidden" id="id"><img id="prev" alt=""><label>Фото<input type="file" id="file" accept="image/*"></label>
+<input type="hidden" id="id"><img id="prev" alt=""><label><input type="checkbox" id="cut" checked>Убрать фон и сделать белым</label><label><b>Добавить фото товара</b><input type="file" id="file" accept="image/*"></label>
 <input id="name" placeholder="Название"><input id="category" list="cats" placeholder="Раздел (Гели, Пасты...)"><datalist id="cats"><option>Пасты<option>Лак для волос<option>Гели<option>Лосьоны</datalist>
 <textarea id="description" rows="3" placeholder="Описание"></textarea><input id="price" type="number" inputmode="numeric" placeholder="Цена, ₸"><input id="old_price" type="number" inputmode="numeric" placeholder="Старая цена (для акции)">
 <label><input type="checkbox" id="hit">Хит продаж</label><label><input type="checkbox" id="top">Самое популярное</label><label><input type="checkbox" id="active" checked>Показывать в магазине</label>
@@ -23,8 +23,22 @@ $("go").onclick=run(async()=>{
   $("login").hidden=true;$("app").hidden=false;await load()});
 function fill(p){for(const k of ["id","name","category","description","price","old_price"])$(k).value=p[k]??"";for(const k of ["hit","top"])$(k).checked=!!p[k];$("active").checked=p.active!==false;image=p.image||"";$("prev").src=image;$("prev").hidden=!image;$("file").value=""}
 $("new").onclick=()=>fill({});
-$("file").onchange=run(async()=>{const f=$("file").files[0];if(!f)return;const b=await createImageBitmap(f),k=Math.min(1,800/Math.max(b.width,b.height)),c=document.createElement("canvas");c.width=b.width*k;c.height=b.height*k;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(b,0,0,c.width,c.height);image=c.toDataURL("image/jpeg",.8);$("prev").src=image;$("prev").hidden=false});
+let busy=false;
+$("file").onchange=run(async()=>{const f=$("file").files[0];if(!f)return;busy=true;say("Фото загружается...");
+  try{const m=await createImageBitmap(f),k=Math.min(1,2400/Math.max(m.width,m.height)),c=document.createElement("canvas");c.width=m.width*k;c.height=m.height*k;const x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(m,0,0,c.width,c.height);
+  let src=c,note="";
+  if($("cut").checked){say("Убираю фон... в первый раз это может занять несколько минут");
+    try{const lib=await import("https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.5.8/+esm");
+      const png=await(lib.removeBackground||lib.default)(await new Promise(r=>c.toBlob(r,"image/png")));src=await createImageBitmap(png)}
+    catch(e){console.error(e);note="Фон убрать не получилось, фото сохранено как есть. "}}
+  x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",.95)),path=Date.now()+".jpg";
+  const r=await fetch(U+"/storage/v1/object/shop/"+path,{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+token,"Content-Type":"image/jpeg"},body:blob});
+  if(!r.ok)throw new Error("Фото не загрузилось, выберите ещё раз");
+  image=U+"/storage/v1/object/public/shop/"+path;$("prev").src=image;$("prev").hidden=false;say(note+"Фото загружено, проверьте его и нажмите «Сохранить»")}
+  finally{busy=false}});
 $("save").onclick=run(async()=>{
+  if(busy)throw new Error("Подождите, фото ещё загружается");
   const d={name:$("name").value.trim(),category:$("category").value.trim(),description:$("description").value.trim(),price:Math.round(+$("price").value)||0,old_price:Math.round(+$("old_price").value)||null,hit:$("hit").checked,top:$("top").checked,active:$("active").checked,image};
   if(!d.name)throw new Error("Напишите название");
   const id=$("id").value,r=await api("/rest/v1/shop_products"+(id?"?id=eq."+id:""),id?"PATCH":"POST",d);
