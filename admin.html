@@ -1,0 +1,40 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>808 Market: админ</title>
+<style>body{font:16px system-ui;max-width:520px;margin:auto;padding:16px;background:#fff;color:#201a16}input,textarea,button,select{box-sizing:border-box;width:100%;font:inherit;padding:12px;margin-top:8px;border-radius:12px;border:2px solid #f0e4da}button{background:#ff6a13;border:0;font-weight:700}label{display:block;margin-top:8px}label input[type=checkbox]{width:auto;margin-right:8px}.row{display:flex;gap:10px;align-items:center;border-bottom:1px solid #f0e4da;padding:8px 0}.row img{width:56px;height:56px;object-fit:contain}.row span{flex:1}.row button{width:auto}#prev{max-width:160px;display:block}[hidden]{display:none!important}</style></head><body>
+<h2>808 Market: админ</h2><p id="msg" role="alert"></p>
+<div id="login"><input id="phone" type="tel" placeholder="Телефон: 87XXXXXXXXX"><input id="pass" type="password" placeholder="Пароль"><button id="go">Войти</button></div>
+<div id="app" hidden>
+<input type="hidden" id="id"><img id="prev" alt=""><label>Фото<input type="file" id="file" accept="image/*"></label>
+<input id="name" placeholder="Название"><input id="category" list="cats" placeholder="Раздел (Гели, Пасты...)"><datalist id="cats"><option>Пасты<option>Лак для волос<option>Гели<option>Лосьоны</datalist>
+<textarea id="description" rows="3" placeholder="Описание"></textarea><input id="price" type="number" inputmode="numeric" placeholder="Цена, ₸"><input id="old_price" type="number" inputmode="numeric" placeholder="Старая цена (для акции)">
+<label><input type="checkbox" id="hit">Хит продаж</label><label><input type="checkbox" id="top">Самое популярное</label><label><input type="checkbox" id="active" checked>Показывать в магазине</label>
+<button id="save">Сохранить</button><button id="new" style="background:#fff4ec">Очистить (новый товар)</button><div id="list"></div></div>
+<script>
+const U="https://qyrljcrniuqzyrlndxta.supabase.co",KEY="sb_publishable_bOcDsDTnaprF6MrBhDP0PA_KaLnRCrJ",$=i=>document.getElementById(i);
+let token,image="";
+const say=m=>{$("msg").textContent=m;if(m)scrollTo(0,0)};
+async function api(path,method="GET",body){
+  const r=await fetch(U+path,{method,headers:{apikey:KEY,"Content-Type":"application/json",Prefer:"return=representation",...(token&&{Authorization:"Bearer "+token})},body:body&&JSON.stringify(body)});
+  if(!r.ok)throw new Error(r.status===401?"Войдите заново: обновите страницу":"Ошибка "+r.status);return r.json()}
+const run=f=>async()=>{try{say("");await f()}catch(e){say(e.message)}};
+$("go").onclick=run(async()=>{
+  let p=$("phone").value.replace(/\D/g,"");if(p.length===11&&p[0]==="8")p="7"+p.slice(1);if(p.length===10)p="7"+p;
+  try{token=(await api("/auth/v1/token?grant_type=password","POST",{email:p+"@phone.808barbershop.kz",password:$("pass").value})).access_token}catch(e){throw new Error("Неверный номер или пароль")}
+  if(!(await api("/rest/v1/shop_admins?select=user_id")).length){token="";throw new Error("У этого номера нет прав админа")}
+  $("login").hidden=true;$("app").hidden=false;await load()});
+function fill(p){for(const k of ["id","name","category","description","price","old_price"])$(k).value=p[k]??"";for(const k of ["hit","top"])$(k).checked=!!p[k];$("active").checked=p.active!==false;image=p.image||"";$("prev").src=image;$("prev").hidden=!image;$("file").value=""}
+$("new").onclick=()=>fill({});
+$("file").onchange=run(async()=>{const f=$("file").files[0];if(!f)return;const b=await createImageBitmap(f),k=Math.min(1,800/Math.max(b.width,b.height)),c=document.createElement("canvas");c.width=b.width*k;c.height=b.height*k;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(b,0,0,c.width,c.height);image=c.toDataURL("image/jpeg",.8);$("prev").src=image;$("prev").hidden=false});
+$("save").onclick=run(async()=>{
+  const d={name:$("name").value.trim(),category:$("category").value.trim(),description:$("description").value.trim(),price:Math.round(+$("price").value)||0,old_price:Math.round(+$("old_price").value)||null,hit:$("hit").checked,top:$("top").checked,active:$("active").checked,image};
+  if(!d.name)throw new Error("Напишите название");
+  const id=$("id").value,r=await api("/rest/v1/shop_products"+(id?"?id=eq."+id:""),id?"PATCH":"POST",d);
+  if(!r.length)throw new Error("Не сохранилось");fill({});await load();say("Сохранено ✓")});
+async function load(){
+  $("list").replaceChildren(...(await api("/rest/v1/shop_products?select=*&order=id")).map(p=>{
+    const r=document.createElement("div"),i=new Image(),s=document.createElement("span"),e=document.createElement("button"),x=document.createElement("button");
+    r.className="row";i.src=p.image;i.alt="";s.textContent=p.name+", "+p.price+" ₸"+(p.active?"":" (скрыт)");e.textContent="✎";x.textContent="🗑";
+    e.onclick=()=>{fill(p);scrollTo(0,0)};
+    let sure=false;x.onclick=run(async()=>{if(!sure){sure=true;x.textContent="Удалить?";return}await api("/rest/v1/shop_products?id=eq."+p.id,"DELETE");fill({});await load()});
+    r.append(i,s,e,x);return r}))}
+fill({});
+</script></body></html>
